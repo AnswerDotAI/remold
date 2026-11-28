@@ -6,7 +6,7 @@ notation: /why
 - `from remold import *`: also `cst` (libcst), `m` (libcst.matchers)
 - `astmap`, `cstmap`: composable `str -> str` transforms; source outside each match kept intact, comments included
 
-## astmap: ast-grep patterns
+### astmap: ast-grep patterns
 
 - use: rewrite expressible as before pattern, after template; callable `repl(match) -> str` when new text needs computing
 - template `$VAR` the pattern didn't capture: `KeyError`
@@ -20,7 +20,7 @@ fix_tests("test_fail(lambda: f(x), contains='boom')  # tricky case\n")
 # with expect_fail(Exception, 'boom'): f(x)  # tricky case
 ```
 
-## cstmap: LibCST matcher and a function
+### cstmap: LibCST matcher and a function
 
 - use: what patterns can't express, comment- or whitespace-only changes too
 - approach: match structure in the tree, where matching is easy; write new code as a string, where comments and whitespace are just characters
@@ -40,7 +40,7 @@ cstmap(tf, fix)("test_fail(lambda: f(x), contains='boom')  # tricky case\n")
 
 - `trivia='given'`: you place trivia, e.g. a statement's trailing comment (`node.trailing_whitespace.comment`) moved above it: return `f"{code(c)}\n{new}" if c else new`
 
-## Comments and layout
+### Comments and layout
 
 - param comment: travels with its param (`code(p)`); comment after `def ...:`: `fd.body.header.comment`
 - where LibCST keeps anything else: `whereis(snippet, *frags)`; copy the paths into `fn`    /no searching node docs
@@ -69,7 +69,7 @@ cstmap(m.FunctionDef(), fix, trivia='given')(sig)
 #     pass
 ```
 
-## Moving code across depths
+### Moving code across depths
 
 - returned string: parsed as its own module, statements spliced in; LibCST indentation is depth, not columns (statement lines, bracket continuations, comment lines): code written at any depth lands at the target depth, in target's `default_indent`; multiline string contents never re-indented    /that would change the program
 - move code: match the enclosing node (e.g. `ClassDef`), return the whole new arrangement    /matching the `FunctionDef` replaces it in place, still inside the class
@@ -91,7 +91,7 @@ cstmap(m.ClassDef(), fix, trivia='given')(src)
 
 - result: `class A` without `f`, then `@patch def f(self:A, n): # add `n` to `x``, body dedented a level; `code(fd.body)` carried body and def-line comment
 
-## Finding
+### Finding
 
 - where a short name is defined: `symdefs`, any binding syntax (unpacking, `for`, `with ... as`, walrus, imports, `def`, `class`)    /text search needs a regex per binding syntax, floods on two-letter names
 - `symdefs`, `symrefs`: unparseable source → empty set    /safe to map over mixed content unguarded

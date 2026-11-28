@@ -7,7 +7,7 @@ name = "remold"
 dynamic = ["version"]
 description = "Structural search and rewrite for Python source, with ast-grep pattern rules and LibCST matcher transforms"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "Apache-2.0"
 authors = [{ name = "remold contributors" }]
 classifiers = [
@@ -27,6 +27,7 @@ dev = [
 [project.urls]
 Homepage = "https://github.com/AnswerDotAI/remold"
 
+Documentation = "https://AnswerDotAI.github.io/remold/"
 [project.entry-points.pyskills]
 remold = "remold"
 
