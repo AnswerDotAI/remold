@@ -31,6 +31,8 @@ Documentation = "https://AnswerDotAI.github.io/remold/"
 [project.entry-points.pyskills]
 remold = "remold"
 
+[project.entry-points.nbdev]
+remold = "remold._modidx:d"
 [tool.setuptools.dynamic]
 version = { attr = "remold.__version__" }
 

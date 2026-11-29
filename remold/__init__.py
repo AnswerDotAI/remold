@@ -96,19 +96,25 @@ cstmap(m.ClassDef(), fix, trivia='given')(src)
 - where a short name is defined: `symdefs`, any binding syntax (unpacking, `for`, `with ... as`, walrus, imports, `def`, `class`)    /text search needs a regex per binding syntax, floods on two-letter names
 - `symdefs`, `symrefs`: unparseable source → empty set    /safe to map over mixed content unguarded
 '''
+# - title: API reference
 __version__ = "0.1.2"
-
-
-
 
 import ast, re
 from dataclasses import fields
+from typing import Callable
 
 import libcst as cst
 import libcst.matchers as m
 from ast_grep_py import SgRoot
 
-__all__ = ['cst', 'm', 'astmap', 'cstmap', 'code', 'whereis', 'astfind', 'symdefs', 'symrefs']
+__all__ = ['cst', 'm', 'astmap', 'astfind', 'cstmap', 'code', 'whereis', 'symdefs', 'symrefs']
+
+
+"""## Pattern transforms
+
+Use `astmap` when a rewrite fits an ast-grep before/after pattern, and `astfind` to collect matching source spans without rewriting.
+"""
+
 
 def _expand(tmpl, mch):
     "Fill `$VAR` holes in `tmpl` from ast-grep match `mch`"
@@ -118,10 +124,19 @@ def _expand(tmpl, mch):
         return node.text()
     return re.sub(r'\$([A-Z_][A-Z0-9_]*)', _sub, tmpl)
 
+
 def astmap(
-    *rules # (pattern, repl) pairs; repl is a `$VAR` template or a callable(match)->str
-):
-    "A `str->str` source transform: apply ast-grep pattern rules in order, reparsing between rules"
+    *rules: tuple[str, str | Callable], # `(pattern, repl)` pairs where `repl` is a `$VAR` template or `callable(match) -> str`
+) -> Callable[[str], str]: # Composable `src -> src` source transform
+    r"""Return a `str -> str` transform applying ast-grep pattern rules in order, reparsing between rules.
+
+    Raises `KeyError` if a template references a `$VAR` not captured by its pattern.
+
+    ```{python}
+    fix = astmap(("test_fail(lambda: $BODY)", "with expect_fail(Exception): $BODY"))
+    assert fix("test_fail(lambda: f(x))  # keep\n") == "with expect_fail(Exception): f(x)  # keep\n"
+    ```
+    """
     def _f(src):
         for pat,repl in rules:
             root = SgRoot(src, 'python').root()
@@ -131,11 +146,22 @@ def astmap(
         return src
     return _f
 
+
+def astfind(
+    src: str,     # Python source text to search
+    pattern: str, # ast-grep pattern, e.g. `"save($$$, ts=$_)"`
+) -> list[str]:   # Matching source substrings in appearance order
+    "Return the source text of each ast-grep `pattern` match in `src`."
+    return [mch.text() for mch in SgRoot(src, 'python').root().find_all(pattern=pattern)]
+
+
+"""## CST transforms
+
+Use `cstmap` for structural, layout, or comment-aware rewrites that pattern rules cannot express; render nodes with `code` and discover LibCST attribute paths with `whereis`.
+"""
+
 _render = cst.Module([]).code_for_node
 
-def code(node):
-    "Source text for `node`, trivia included"
-    return _render(node)
 
 def _reparse(node, s):
     "Parse `s` as whatever fits where `node` sits"
@@ -154,6 +180,7 @@ def _reparse(node, s):
     if isinstance(node, cst.BaseExpression): return cst.parse_expression(s)
     raise TypeError(f"Can't reparse a str in place of {type(node).__name__}; return a CST node instead")
 
+
 def _trailing(n):
     "The `TrailingWhitespace` of statement `n`, or None"
     if isinstance(n, cst.SimpleStatementLine): return n.trailing_whitespace
@@ -162,12 +189,14 @@ def _trailing(n):
         if isinstance(n.body, cst.IndentedBlock): return n.body.header
     return None
 
+
 def _set_trailing(n, tw):
     if isinstance(n, cst.SimpleStatementLine): return n.with_changes(trailing_whitespace=tw)
     if isinstance(n, cst.BaseCompoundStatement):
         if isinstance(n.body, cst.SimpleStatementSuite): return n.with_changes(body=n.body.with_changes(trailing_whitespace=tw))
         if isinstance(n.body, cst.IndentedBlock): return n.with_changes(body=n.body.with_changes(header=tw))
     return n
+
 
 def _keep_trivia(old, new):
     "Carry `old`'s leading lines and trailing comment onto `new`"
@@ -177,6 +206,7 @@ def _keep_trivia(old, new):
     tw = _trailing(old)
     if tw is not None and tw.comment is not None: nodes[-1] = _set_trailing(nodes[-1], tw)
     return cst.FlattenSentinel(nodes) if isinstance(new, cst.FlattenSentinel) else nodes[0]
+
 
 class _Mapper(cst.CSTTransformer):
     def __init__(self, matcher, fn, trivia):
@@ -192,14 +222,23 @@ class _Mapper(cst.CSTTransformer):
         if self.trivia=='keep' and not isinstance(res, cst.RemovalSentinel): res = _keep_trivia(updated, res)
         return res
 
+
 def cstmap(
-    matcher, # A `libcst.matchers` matcher; `m.SaveMatchedNode` captures arrive in `fn`'s second arg
-    fn, # `fn(node, caps)` returning None (leave unchanged), a str (reparsed in context), or a CST node
-    trivia:str='keep' # 'keep' carries the matched node's leading lines and trailing comment; 'given' means fn's output is everything
-):
-    "A `str->str` source transform: replace every node matching `matcher` with `fn`'s result"
+    matcher,                 # `libcst.matchers` matcher; `m.SaveMatchedNode` captures arrive in `fn`'s second arg
+    fn: Callable,            # `fn(node, caps)` returning `None` (unchanged), a `str` (reparsed in place), or a CST node
+    trivia: str = 'keep',    # `'keep'` carries leading lines and trailing comment; `'given'` takes `fn`'s output verbatim
+) -> Callable[[str], str]:   # Composable `src -> src` source transform
+    "Return a `str -> str` transform replacing every LibCST node matching `matcher` with `fn`'s result."
     def _f(src): return cst.parse_module(src).visit(_Mapper(matcher, fn, trivia)).code
     return _f
+
+
+def code(
+    node: cst.CSTNode, # LibCST node to render
+) -> str:              # Exact source text including trivia
+    "Render source text for LibCST `node`, preserving comments and whitespace."
+    return _render(node)
+
 
 def _walk(node, path=''):
     yield path, node
@@ -210,12 +249,13 @@ def _walk(node, path=''):
             for i,x in enumerate(v):
                 if isinstance(x, cst.CSTNode): yield from _walk(x, f'{path}.{f.name}[{i}]')
 
+
 def whereis(
-    src:str, # Source snippet to interrogate
-    *frags:str, # Fragments to locate, e.g. 'foo', '# ho'
-    contains:bool=False # Match nodes containing the fragment, not just equal to it
-) -> dict:
-    "For each fragment, the attribute paths where LibCST keeps it, deepest node first"
+    src: str,             # Python source snippet to inspect
+    *frags: str,          # Source fragments to locate (e.g. `'foo'`, `'# note'`)
+    contains: bool = False, # Match nodes containing `frag` rather than equaling it
+) -> dict[str, list[str]]: # `{frag: [attr_paths...]}` ordered deepest node first
+    "Return the LibCST attribute paths where each fragment lives, deepest node first."
     mod = cst.parse_module(src)
     def _hit(n, frag):
         try: c = _render(n).strip()
@@ -224,12 +264,12 @@ def whereis(
     return {frag: [p for p,n in sorted(((p,n) for p,n in _walk(mod) if p and _hit(n, frag)), key=lambda o: -len(o[0]))]
             for frag in frags}
 
-def astfind(
-    src, # Python source to search
-    pattern, # ast-grep pattern, e.g. "save($$$, ts=$_)"
-):
-    "Source text of each ast-grep `pattern` match in `src`"
-    return [mch.text() for mch in SgRoot(src, 'python').root().find_all(pattern=pattern)]
+
+"""## Symbol queries
+
+Inspect top-level bindings and referenced names across any Python binding syntax; both return an empty set when `src` does not parse.
+"""
+
 
 def _target_names(t):
     "Names bound by assignment target `t`"
@@ -237,6 +277,7 @@ def _target_names(t):
     elif isinstance(t, ast.Starred): yield from _target_names(t.value)
     elif isinstance(t, (ast.Tuple, ast.List)):
         for e in t.elts: yield from _target_names(e)
+
 
 def _bound(n):
     "Names `n` binds in the enclosing scope, recursing into same-scope children only"
@@ -254,18 +295,25 @@ def _bound(n):
     elif isinstance(n, ast.MatchMapping) and n.rest: yield n.rest
     for c in ast.iter_child_nodes(n): yield from _bound(c)
 
+
 def symdefs(
-    src, # Python source
-):
-    "Names bound in `src`'s top-level scope; empty set if it does not parse"
+    src: str, # Python source text
+) -> set[str]: # Names bound in `src`'s top-level scope (empty set on `SyntaxError`)
+    r"""Return all names bound in `src`'s top-level scope across assignments, imports, loops, `def`, `class`, and `match`.
+
+    ```{python}
+    assert symdefs("x, *rest = items\ndef helper(): pass\n") == {'x', 'rest', 'helper'}
+    ```
+    """
     try: tree = ast.parse(src)
     except SyntaxError: return set()
     return {x for n in tree.body for x in _bound(n)}
 
+
 def symrefs(
-    src, # Python source
-):
-    "Names referenced anywhere in `src`; empty set if it does not parse"
+    src: str, # Python source text
+) -> set[str]: # Names referenced anywhere in `src` (empty set on `SyntaxError`)
+    "Return all names loaded anywhere in `src` (empty set if `src` does not parse)."
     try: tree = ast.parse(src)
     except SyntaxError: return set()
     return {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
