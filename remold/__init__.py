@@ -97,7 +97,6 @@ cstmap(m.ClassDef(), fix, trivia='given')(src)
 - `symdefs`, `symrefs`: unparseable source → empty set    /safe to map over mixed content unguarded
 '''
 # - title: API reference
-__version__ = "0.1.2"
 
 import ast, re
 from dataclasses import fields

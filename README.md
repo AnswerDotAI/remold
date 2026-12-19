@@ -15,4 +15,4 @@ pip install -e .[dev]
 pytest -q
 ```
 
-Version lives in `remold/__init__.py` as `__version__`; bump with `ship-bump`. Release with `ship-gh` and `ship-pypi`.
+Run `ship-bump` to update `project.version` in `pyproject.toml`. Release with `ship-gh` and `ship-pypi`.

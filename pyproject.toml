@@ -4,7 +4,6 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "remold"
-dynamic = ["version"]
 description = "Structural search and rewrite for Python source, with ast-grep pattern rules and LibCST matcher transforms"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -16,6 +15,7 @@ classifiers = [
 ]
 
 dependencies = ["libcst", "ast-grep-py"]
+version = "0.1.2"
 
 [project.optional-dependencies]
 dev = [
@@ -33,8 +33,5 @@ remold = "remold"
 
 [project.entry-points.fastship]
 remold = "remold._modidx:d"
-[tool.setuptools.dynamic]
-version = { attr = "remold.__version__" }
-
 [tool.setuptools.packages.find]
 include = ["remold"]
