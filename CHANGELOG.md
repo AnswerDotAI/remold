@@ -1,5 +1,12 @@
 <!-- do not remove -->
 
+## 0.1.2
+
+### Bug Fixes
+
+- Fix binding and source-location queries ([#3](https://github.com/AnswerDotAI/remold/pull/3)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.1.1
 
 ### New Features
