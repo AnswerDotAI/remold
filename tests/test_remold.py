@@ -125,6 +125,7 @@ def test_whereis():
     # contains=True finds fragments inside larger nodes
     w = whereis(src, 'hey', contains=True)
     assert '.body[0].params.params[0].comma.whitespace_after.first_line.comment' in w['hey']
+    assert whereis("def f(a:x):\n    x.y", 'x')['x'][0].endswith('.value.value')
 
 
 def test_code():
@@ -139,7 +140,8 @@ def test_symdefs():
         "for i in rng: pass\nwith open(p) as fh: pass\ndef g(q): loc = 1\nclass K: pass\n"
         "try: pass\nexcept E as ex: pass\nif t: br = 1\n")
     assert symdefs(src) == {'os','j','z','c1','c2','w','i','fh','g','K','ex','br'}
-    assert symdefs("def g(q): loc = 1\n") == {'g'}   # params and locals are not top-level bindings
+    assert symdefs("def g(q=(d:=1)): loc = 1\n") == {'g','d'}   # defaults bind outside; params and locals don't
+    assert symdefs("[(x := n) for n in items]") == {'x'}
     assert symdefs("not python!") == set()
 
 def test_symrefs():

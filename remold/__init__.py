@@ -98,7 +98,7 @@ cstmap(m.ClassDef(), fix, trivia='given')(src)
 '''
 # - title: API reference
 
-import ast, re
+import ast, operator, re
 from dataclasses import fields
 from typing import Callable
 
@@ -173,8 +173,8 @@ def _reparse(node, s):
         if mod.header: stmts[0] = stmts[0].with_changes(leading_lines=[*mod.header, *stmts[0].leading_lines])
         return stmts[0] if len(stmts)==1 else cst.FlattenSentinel(stmts)
     if isinstance(node, cst.BaseSmallStatement):
-        stmts = cst.parse_module(s).body
-        if len(stmts)==1 and isinstance(stmts[0], cst.SimpleStatementLine) and len(stmts[0].body)==1: return stmts[0].body[0]
+        match cst.parse_module(s).body:
+            case [cst.SimpleStatementLine(body=[stmt])]: return stmt
         raise ValueError(f'{s!r} is not a single small statement, which is what {type(node).__name__} sits as')
     if isinstance(node, cst.BaseExpression): return cst.parse_expression(s)
     raise TypeError(f"Can't reparse a str in place of {type(node).__name__}; return a CST node instead")
@@ -240,13 +240,11 @@ def code(
 
 
 def _walk(node, path=''):
-    yield path, node
-    for f in fields(node):
-        v = getattr(node, f.name)
-        if isinstance(v, cst.CSTNode): yield from _walk(v, f'{path}.{f.name}')
-        elif isinstance(v, (tuple, list)):
-            for i,x in enumerate(v):
-                if isinstance(x, cst.CSTNode): yield from _walk(x, f'{path}.{f.name}[{i}]')
+    if isinstance(node, cst.CSTNode):
+        yield path, node
+        for f in fields(node): yield from _walk(getattr(node, f.name), f'{path}.{f.name}')
+    elif isinstance(node, (tuple, list)):
+        for i,n in enumerate(node): yield from _walk(n, f'{path}[{i}]')
 
 
 def whereis(
@@ -255,13 +253,16 @@ def whereis(
     contains: bool = False, # Match nodes containing `frag` rather than equaling it
 ) -> dict[str, list[str]]: # `{frag: [attr_paths...]}` ordered deepest node first
     "Return the LibCST attribute paths where each fragment lives, deepest node first."
-    mod = cst.parse_module(src)
-    def _hit(n, frag):
-        try: c = _render(n).strip()
-        except Exception: return False
-        return frag in c if contains else c==frag
-    return {frag: [p for p,n in sorted(((p,n) for p,n in _walk(mod) if p and _hit(n, frag)), key=lambda o: -len(o[0]))]
-            for frag in frags}
+    matches = operator.contains if contains else operator.eq
+    found = {frag:[] for frag in frags}
+    for path,node in _walk(cst.parse_module(src)):
+        if not path: continue
+        try: text = code(node).strip()
+        except SyntaxError: continue  # e.g. Annotation needs its parent's ':' or '->'
+        for frag,paths in found.items():
+            if matches(text, frag): paths.append(path)
+    for paths in found.values(): paths.sort(key=lambda p: -p.count('.'))
+    return found
 
 
 """## Symbol queries
@@ -270,29 +271,19 @@ Inspect top-level bindings and referenced names across any Python binding syntax
 """
 
 
-def _target_names(t):
-    "Names bound by assignment target `t`"
-    if isinstance(t, ast.Name): yield t.id
-    elif isinstance(t, ast.Starred): yield from _target_names(t.value)
-    elif isinstance(t, (ast.Tuple, ast.List)):
-        for e in t.elts: yield from _target_names(e)
-
-
 def _bound(n):
-    "Names `n` binds in the enclosing scope, recursing into same-scope children only"
+    "Names bound in the enclosing scope. Skip local bodies and comprehension targets."
+    children = ast.iter_child_nodes(n)
     if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         yield n.name
-        return
-    if isinstance(n, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)): return
-    if isinstance(n, ast.Assign): yield from (x for t in n.targets for x in _target_names(t))
-    elif isinstance(n, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)): yield from _target_names(n.target)
-    elif isinstance(n, (ast.For, ast.AsyncFor)): yield from _target_names(n.target)
-    elif isinstance(n, (ast.Import, ast.ImportFrom)): yield from ((a.asname or a.name.split('.')[0]) for a in n.names)
-    elif isinstance(n, (ast.With, ast.AsyncWith)): yield from (x for it in n.items if it.optional_vars for x in _target_names(it.optional_vars))
-    elif isinstance(n, ast.ExceptHandler) and n.name: yield n.name
-    elif isinstance(n, (ast.MatchAs, ast.MatchStar)) and n.name: yield n.name
+        children = (c for c in children if not isinstance(c, ast.stmt))
+    elif isinstance(n, ast.Lambda): children = (n.args,)
+    elif isinstance(n, ast.comprehension): children = (n.iter, *n.ifs)
+    elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store): yield n.id
+    elif isinstance(n, ast.alias): yield n.asname or n.name.partition('.')[0]
+    elif isinstance(n, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and n.name: yield n.name
     elif isinstance(n, ast.MatchMapping) and n.rest: yield n.rest
-    for c in ast.iter_child_nodes(n): yield from _bound(c)
+    for c in children: yield from _bound(c)
 
 
 def symdefs(
@@ -306,7 +297,7 @@ def symdefs(
     """
     try: tree = ast.parse(src)
     except SyntaxError: return set()
-    return {x for n in tree.body for x in _bound(n)}
+    return set(_bound(tree))
 
 
 def symrefs(
