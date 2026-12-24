@@ -100,6 +100,7 @@ cstmap(m.ClassDef(), fix, trivia='given')(src)
 
 import ast, operator, re
 from dataclasses import fields
+from functools import partial
 from typing import Callable
 
 import libcst as cst
@@ -136,11 +137,11 @@ def astmap(
     assert fix("test_fail(lambda: f(x))  # keep\n") == "with expect_fail(Exception): f(x)  # keep\n"
     ```
     """
+    rules = [(pat, repl if callable(repl) else partial(_expand, repl)) for pat,repl in rules]
     def _f(src):
         for pat,repl in rules:
             root = SgRoot(src, 'python').root()
-            edits = [mch.replace(repl(mch) if callable(repl) else _expand(repl, mch))
-                     for mch in root.find_all(pattern=pat)]
+            edits = [mch.replace(repl(mch)) for mch in root.find_all(pattern=pat)]
             if edits: src = root.commit_edits(edits)
         return src
     return _f
