@@ -1,5 +1,12 @@
 <!-- do not remove -->
 
+## 0.1.3
+
+### Bug Fixes
+
+- Support rewriting match statements without losing header comments ([#4](https://github.com/AnswerDotAI/remold/pull/4)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.1.2
 
 ### Bug Fixes
