@@ -165,7 +165,7 @@ _render = cst.Module([]).code_for_node
 
 def _reparse(node, s):
     "Parse `s` as whatever fits where `node` sits"
-    if isinstance(node, (cst.SimpleStatementLine, cst.BaseCompoundStatement)):
+    if isinstance(node, cst.BaseStatement):
         mod = cst.parse_module(s)
         stmts = list(mod.body)
         if any(l.comment for l in mod.footer):
@@ -184,18 +184,10 @@ def _reparse(node, s):
 def _trailing(n):
     "The `TrailingWhitespace` of statement `n`, or None"
     if isinstance(n, cst.SimpleStatementLine): return n.trailing_whitespace
+    if isinstance(n, cst.Match): return n.whitespace_after_colon
     if isinstance(n, cst.BaseCompoundStatement):
         if isinstance(n.body, cst.SimpleStatementSuite): return n.body.trailing_whitespace
         if isinstance(n.body, cst.IndentedBlock): return n.body.header
-    return None
-
-
-def _set_trailing(n, tw):
-    if isinstance(n, cst.SimpleStatementLine): return n.with_changes(trailing_whitespace=tw)
-    if isinstance(n, cst.BaseCompoundStatement):
-        if isinstance(n.body, cst.SimpleStatementSuite): return n.with_changes(body=n.body.with_changes(trailing_whitespace=tw))
-        if isinstance(n.body, cst.IndentedBlock): return n.with_changes(body=n.body.with_changes(header=tw))
-    return n
 
 
 def _keep_trivia(old, new):
@@ -204,7 +196,7 @@ def _keep_trivia(old, new):
     if hasattr(old, 'leading_lines') and hasattr(nodes[0], 'leading_lines'):
         nodes[0] = nodes[0].with_changes(leading_lines=old.leading_lines)
     tw = _trailing(old)
-    if tw is not None and tw.comment is not None: nodes[-1] = _set_trailing(nodes[-1], tw)
+    if tw and tw.comment and (target := _trailing(nodes[-1])): nodes[-1] = nodes[-1].deep_replace(target, tw)
     return cst.FlattenSentinel(nodes) if isinstance(new, cst.FlattenSentinel) else nodes[0]
 
 
