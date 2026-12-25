@@ -15,7 +15,7 @@ classifiers = [
 ]
 
 dependencies = ["libcst", "ast-grep-py"]
-version = "0.1.3"
+version = "0.1.4"
 
 [project.optional-dependencies]
 dev = [
