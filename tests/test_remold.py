@@ -66,6 +66,9 @@ def test_trivia():
     src = "def t():\n    test_fail(lambda: f(), contains='x')  # ho\n"
     assert cstmap(tf, fix, trivia='given')(src) == "def t():\n    # ho\n    with expect_fail(Exception, 'x'): f()\n"
 
+    src = "match x:  # dispatch\n    case _: pass\n"
+    rename = cstmap(m.Match(), lambda n,c: "match y:\n    case _: pass")
+    assert rename(src) == src.replace("match x", "match y")
     # multi-statement strings expand in place
     dup = cstmap(m.SimpleStatementLine(body=[m.Expr(m.Call(func=m.Name('once')))]), lambda n,c: "first()\nsecond()")
     assert dup("a = 1\nonce()\n") == "a = 1\nfirst()\nsecond()\n"
